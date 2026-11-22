@@ -1,9 +1,7 @@
 # Runtime session & temporary files
-database/sessions/*
-!database/sessions/.gitkeep
+database/sessions/
 *.log
 .DS_Store
 Thumbs.db
 __pycache__/
 *.pyc
-

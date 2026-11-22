@@ -1,0 +1,27 @@
+============================================================
+  MBG CLEAN CONTROL — PANDUAN MENJALANKAN WEBSITE
+============================================================
+
+Website ini menggunakan PHP + SQLite (database sudah menyatu,
+tidak perlu menyalakan MySQL atau import phpMyAdmin).
+
+CARA 1 — PALING MUDAH (1 KLIK):
+1. Pastikan PHP / Laragon / XAMPP terpasang di Windows.
+2. Klik dua kali file: START_WEBSITE.bat
+3. Browser akan otomatis terbuka ke:
+   http://127.0.0.1:8080/index.php?page=denah
+
+CARA 2 — VIA LARAGON / XAMPP:
+1. Salin folder ini ke:
+   - Laragon : C:\laragon\www\mbg-clean-control
+   - XAMPP   : C:\xampp\htdocs\mbg-clean-control
+2. Nyalakan Apache (tidak perlu menyalakan MySQL).
+3. Buka browser: http://localhost/mbg-clean-control/index.php?page=denah
+
+HALAMAN UTAMA:
+- Denah 3D & Laporan : index.php?page=denah
+- Dashboard Hasil    : dashboard.php
+- Daftar Aturan FC   : rules.php
+- Cek Kesiapan       : cek_sistem.php
+============================================================
+

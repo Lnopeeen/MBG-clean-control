@@ -1,0 +1,10 @@
+-- =============================================================================
+-- MBG Clean Control v2 (SQLite Schema Reference)
+-- File aktif yang digunakan otomatis oleh aplikasi: database/schema.sql
+-- Database dibuat otomatis di: database/mbg_sanitasi.db (tanpa perlu MySQL!)
+-- =============================================================================
+-- Untuk reset database secara manual:
+--   1. Jalankan: python create_db.py --reset
+--   2. Atau jalankan: php seed.php
+--   3. Atau hapus file database/mbg_sanitasi.db lalu buka index.php (auto-rebuild)
+-- =============================================================================

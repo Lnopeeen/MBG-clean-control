@@ -6,6 +6,8 @@ require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/forward_chaining.php';
 
 $page = (string) ($_GET['page'] ?? 'denah');
+startAppSession();
+$currentUser = requireLogin();
 
 // Stateless JSON endpoint for live Forward Chaining evaluation
 if ($page === 'evaluate' && $_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -15,8 +17,6 @@ if ($page === 'evaluate' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     echo json_encode(cek_aturan($items), JSON_UNESCAPED_UNICODE);
     exit;
 }
-
-startAppSession();
 
 if ($page === 'dashboard') {
     require __DIR__ . '/dashboard.php';
@@ -28,11 +28,10 @@ if ($page === 'rules') {
     exit;
 }
 
-$roomsWithStatus = getAllRoomsWithStatus();
+$roomsWithStatus = getAllRoomsWithStatus($currentUser['role'] === 'admin' ? null : (int) $currentUser['id']);
 
 $activeNav = 'denah';
 $pageTitle = 'Denah Area MBG — MBG Clean Control';
-$includeChartJs = false;
 require __DIR__ . '/includes/header.php';
 ?>
   <main>
@@ -55,7 +54,9 @@ require __DIR__ . '/includes/header.php';
       <div class="mbg-left-panel">
         <div class="stage-heading">
           <h1>Denah Area MBG</h1>
-          <p>Klik ruangan pada denah 3D atau daftar kanan untuk mengisi indikator sanitasi yang sesuai ruangan. Geser untuk memutar &amp; scroll untuk zoom.</p>
+          <p><?= $currentUser['role'] === 'admin'
+            ? 'Klik ruangan untuk melihat laporan yang dibuat user. Geser denah untuk memutar dan scroll untuk zoom.'
+            : 'Klik ruangan untuk mengisi indikator sanitasi dan membuat laporan. Geser denah untuk memutar dan scroll untuk zoom.' ?></p>
           <div class="stage-legend" aria-label="Legenda status kebersihan">
             <span class="legend-pill"><span class="legend-dot dot-aman"></span>Aman</span>
             <span class="legend-pill"><span class="legend-dot dot-waspada"></span>Waspada</span>
@@ -70,7 +71,7 @@ require __DIR__ . '/includes/header.php';
         </div>
 
         <div class="mbg-toolbar">
-          <button id="mbg-open" type="button" class="btn-denah-toggle">Tutup denah</button>
+          <button id="mbg-open" type="button" class="btn-denah-toggle">Buka denah</button>
           <button id="mbg-reset-cam" type="button" class="btn-denah-reset">Reset kamera</button>
         </div>
       </div>
@@ -97,9 +98,9 @@ require __DIR__ . '/includes/header.php';
       </aside>
     </section>
 
-    <!-- Center Overlay Modal: Form Laporan Indikator Tersaring per Ruangan -->
+    <!-- Shared room dialog; available actions depend on the signed-in role. -->
     <div id="report-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal-room-title">
-      <div class="modal-card">
+      <div class="modal-card<?= $currentUser['role'] === 'admin' ? ' modal-dashboard-card' : '' ?>">
         <div class="modal-header">
           <div>
             <div class="modal-tag-row">
@@ -117,7 +118,7 @@ require __DIR__ . '/includes/header.php';
         <form id="room-report-form">
           <input type="hidden" id="modal-room-id" name="room_id">
 
-          <div class="modal-toolbar-row">
+          <div class="modal-toolbar-row" id="modal-report-toolbar">
             <div>
               <span class="modal-instruction-title">Centang kondisi bermasalah yang benar-benar terjadi di ruangan ini</span>
               <p class="modal-instruction-sub">Atur bobot masalah: 1 = Rendah, 2 = Sedang, 3 = Tinggi. Biarkan kosong jika kondisi normal.</p>
@@ -129,8 +130,62 @@ require __DIR__ . '/includes/header.php';
           </div>
 
           <div id="modal-indicators" class="indicator-scroll-list"></div>
+          <section id="modal-room-reports" class="room-reports-view hidden" aria-live="polite">
+            <div class="room-dashboard-heading">
+              <div>
+                <h3>Ringkasan Laporan Ruangan</h3>
+                <p>Data laporan khusus untuk ruangan yang dipilih.</p>
+              </div>
+              <div class="room-report-date-filter">
+                <label class="manager-field">
+                  <span>Tanggal mulai</span>
+                  <input id="room-report-start-date" class="notes-input" type="date">
+                </label>
+                <label class="manager-field">
+                  <span>Tanggal akhir</span>
+                  <input id="room-report-end-date" class="notes-input" type="date">
+                </label>
+                <button id="room-report-apply-filter" class="btn-primary btn-xs" type="button">Filter</button>
+                <button id="room-report-reset-filter" class="btn-secondary btn-xs" type="button">Reset</button>
+              </div>
+            </div>
 
-          <div class="notes-group">
+            <div class="room-report-kpi-grid grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+              <article class="card-white card-pad p-4">
+                <p class="kpi-label">Total Laporan</p>
+                <p id="room-kpi-total" class="kpi-value">0</p>
+                <div id="room-kpi-statuses" class="report-status-badges flex flex-wrap gap-2 mt-3" aria-label="Jumlah laporan per tingkat status"></div>
+              </article>
+              <article class="card-white card-pad p-4">
+                <p class="kpi-label kpi-label-red">Total Estimasi Kerugian</p>
+                <p id="room-kpi-loss" class="kpi-value">Rp 0</p>
+                <p id="room-kpi-monthly-loss" class="kpi-sub">Per hari (Rp 0/bln)</p>
+                <p class="kpi-sub kpi-help-copy">Potensi kerugian/denda jika masalah tidak segera ditangani.</p>
+              </article>
+              <article class="card-white card-pad p-4">
+                <p class="kpi-label kpi-label-cyan">Tingkat Keyakinan Sistem</p>
+                <p id="room-kpi-confidence" class="kpi-value kpi-value-cyan">—</p>
+                <p class="kpi-sub kpi-help-copy">(Berdasarkan tingkat keparahan indikator yang dipilih)</p>
+              </article>
+              <article class="card-white card-pad p-4">
+                <p class="kpi-label kpi-label-orange">Kasus Kritis &amp; Bahaya</p>
+                <p id="room-kpi-priority" class="kpi-value kpi-value-orange">0</p>
+                <p class="kpi-sub">Memerlukan tindakan prioritas</p>
+              </article>
+            </div>
+
+            <section class="room-report-list-section">
+              <div class="room-report-list-heading">
+                <h4>Laporan Ruangan</h4>
+                <span id="room-report-result-count" class="chip-muted">Menampilkan 0 laporan</span>
+              </div>
+              <div id="modal-room-reports-list" class="room-report-list" aria-live="polite">
+                <div class="room-report-list-empty">Memuat laporan ruangan...</div>
+              </div>
+            </section>
+          </section>
+
+          <div class="notes-group" id="modal-notes-group">
             <label for="modal-notes" class="field-label">Catatan Lapangan (Opsional)</label>
             <textarea
               id="modal-notes"
@@ -161,7 +216,7 @@ require __DIR__ . '/includes/header.php';
 
             <div class="fc-grid-2">
               <div class="fc-subbox">
-                <p class="fc-subbox-label">Masalah Terdeteksi</p>
+                <p class="fc-subbox-label fc-subbox-label-problem text-lg font-bold text-red-600">Masalah yang Ditemukan:</p>
                 <ul id="fc-problems-list" class="fc-list">
                   <li>Tidak ada masalah</li>
                 </ul>
@@ -174,7 +229,7 @@ require __DIR__ . '/includes/header.php';
             </div>
 
             <div class="fc-subbox fc-subbox-full">
-              <p class="fc-subbox-label">Solusi &amp; Rekomendasi Tindakan</p>
+              <p class="fc-subbox-label fc-subbox-label-action text-base font-semibold text-green-700">Tindakan yang Harus Dilakukan:</p>
               <ul id="fc-solutions-list" class="fc-list">
                 <li>Pembersihan rutin dan pemantauan berkala.</li>
               </ul>
@@ -187,7 +242,7 @@ require __DIR__ . '/includes/header.php';
 
           <div id="modal-save-feedback" class="alert-banner hidden" style="margin-top: 12px; margin-bottom: 0;"></div>
 
-          <div class="modal-footer">
+          <div class="modal-footer" id="modal-footer">
             <a id="modal-dashboard-link" href="dashboard.php" class="btn-secondary hidden">Lihat Dashboard</a>
             <button id="modal-cancel-btn" type="button" class="btn-secondary">Batal</button>
             <button id="modal-submit-btn" type="submit" class="btn-primary">Simpan Laporan</button>
@@ -202,9 +257,11 @@ require __DIR__ . '/includes/header.php';
   <script>
     window.MBG_INITIAL_ROOMS = <?= json_encode($roomsWithStatus, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?>;
     window.MBG_CSRF_TOKEN = <?= json_encode($csrfToken) ?>;
+    window.MBG_USER_ROLE = <?= json_encode((string) $currentUser['role']) ?>;
   </script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" defer></script>
   <script src="assets/app.js" defer></script>
+  <script src="assets/report-status.js" defer></script>
   <script src="assets/mbg-3d.js" defer></script>
 </body>
 </html>

@@ -32,7 +32,40 @@ function getDatabase(): PDO
         resetAndBootstrapDatabase($pdo);
     }
 
+    migrateAuthSchema($pdo);
+    migrateReportWorkflowStatus($pdo);
+    migrateParkingRoomPosition($pdo);
+
     return $pdo;
+}
+
+function migrateAuthSchema(PDO $pdo): void
+{
+    if (!tableHasColumn($pdo, 'users', 'username')) {
+        $pdo->exec('ALTER TABLE users ADD COLUMN username TEXT');
+    }
+    if (!tableHasColumn($pdo, 'users', 'password_hash')) {
+        $pdo->exec('ALTER TABLE users ADD COLUMN password_hash TEXT');
+    }
+
+    $pdo->exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username ON users(username) WHERE username IS NOT NULL AND username <> ''");
+}
+
+function migrateReportWorkflowStatus(PDO $pdo): void
+{
+    if (!tableHasColumn($pdo, 'reports', 'status')) {
+        $pdo->exec("ALTER TABLE reports ADD COLUMN status TEXT DEFAULT 'Pending'");
+    }
+}
+
+function migrateParkingRoomPosition(PDO $pdo): void
+{
+    $stmt = $pdo->prepare("
+        UPDATE rooms
+        SET x = 265, y = 835
+        WHERE code = 'ALP' AND x = 450 AND y = 900
+    ");
+    $stmt->execute();
 }
 
 function tableHasColumn(PDO $pdo, string $table, string $column): bool
@@ -107,7 +140,66 @@ function startAppSession(): void
         session_save_path($localSessionDir);
     }
 
+    session_set_cookie_params([
+        'httponly' => true,
+        'secure' => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off',
+        'samesite' => 'Lax',
+    ]);
     session_start();
+}
+
+function getCurrentUser(): ?array
+{
+    startAppSession();
+    $userId = (int) ($_SESSION['user_id'] ?? 0);
+    if ($userId <= 0) {
+        return null;
+    }
+
+    $stmt = getDatabase()->prepare('SELECT id, name, username, role FROM users WHERE id = :id');
+    $stmt->execute(['id' => $userId]);
+    $user = $stmt->fetch();
+    if (!$user) {
+        unset($_SESSION['user_id']);
+        return null;
+    }
+
+    return $user;
+}
+
+function requireLogin(string $loginPath = 'login.php'): array
+{
+    $user = getCurrentUser();
+    if ($user === null) {
+        header('Location: ' . $loginPath);
+        exit;
+    }
+    return $user;
+}
+
+function requireAdmin(): array
+{
+    $user = requireLogin();
+    if ($user['role'] !== 'admin') {
+        http_response_code(403);
+        echo 'Akses ditolak. Halaman ini hanya untuk admin.';
+        exit;
+    }
+    return $user;
+}
+
+function isAdminSetupComplete(): bool
+{
+    $stmt = getDatabase()->query("
+        SELECT COUNT(*)
+        FROM users
+        WHERE role = 'admin'
+          AND username IS NOT NULL
+          AND username <> ''
+          AND password_hash IS NOT NULL
+          AND password_hash <> ''
+    ");
+    return (int) $stmt->fetchColumn() > 0;
 }
 
 function ensureCsrfToken(): string
@@ -131,9 +223,10 @@ function formatRupiah(int|float $amount): string
     return 'Rp ' . number_format((float) $amount, 0, ',', '.');
 }
 
-function getAllRoomsWithStatus(): array
+function getAllRoomsWithStatus(?int $userId = null): array
 {
     $pdo = getDatabase();
+    $reportScope = $userId === null ? '' : ' AND r.user_id = :user_id';
     $sql = "
         SELECT
             rm.id,
@@ -146,19 +239,24 @@ function getAllRoomsWithStatus(): array
             rm.function_desc,
             rm.connections,
             COALESCE(
-                (SELECT r.status_akhir FROM reports r WHERE r.room_id = rm.id ORDER BY r.id DESC LIMIT 1),
+                (SELECT r.status_akhir FROM reports r WHERE r.room_id = rm.id{$reportScope} ORDER BY r.id DESC LIMIT 1),
                 'Aman'
             ) AS latest_status,
-            (SELECT r.problem FROM reports r WHERE r.room_id = rm.id ORDER BY r.id DESC LIMIT 1) AS latest_problem,
-            (SELECT r.confidence FROM reports r WHERE r.room_id = rm.id ORDER BY r.id DESC LIMIT 1) AS latest_confidence,
-            (SELECT r.kerugian_rp FROM reports r WHERE r.room_id = rm.id ORDER BY r.id DESC LIMIT 1) AS latest_kerugian_rp,
-            (SELECT r.report_date FROM reports r WHERE r.room_id = rm.id ORDER BY r.id DESC LIMIT 1) AS last_report_date,
-            (SELECT COUNT(*) FROM reports r WHERE r.room_id = rm.id) AS report_count,
+            (SELECT r.problem FROM reports r WHERE r.room_id = rm.id{$reportScope} ORDER BY r.id DESC LIMIT 1) AS latest_problem,
+            (SELECT r.confidence FROM reports r WHERE r.room_id = rm.id{$reportScope} ORDER BY r.id DESC LIMIT 1) AS latest_confidence,
+            (SELECT r.kerugian_rp FROM reports r WHERE r.room_id = rm.id{$reportScope} ORDER BY r.id DESC LIMIT 1) AS latest_kerugian_rp,
+            (SELECT r.report_date FROM reports r WHERE r.room_id = rm.id{$reportScope} ORDER BY r.id DESC LIMIT 1) AS last_report_date,
+            (SELECT COUNT(*) FROM reports r WHERE r.room_id = rm.id{$reportScope}) AS report_count,
             (SELECT COUNT(*) FROM indicators i WHERE i.room_id = rm.id) AS indicator_count
         FROM rooms rm
         ORDER BY rm.id ASC
     ";
-    return $pdo->query($sql)->fetchAll();
+    $stmt = $pdo->prepare($sql);
+    if ($userId !== null) {
+        $stmt->bindValue(':user_id', $userId, PDO::PARAM_INT);
+    }
+    $stmt->execute();
+    return $stmt->fetchAll();
 }
 
 function getRoomByIdOrCode(?int $id = null, ?string $code = null, ?string $name = null): ?array
@@ -200,15 +298,66 @@ function getDistinctIndicatorCodes(): array
     return $stmt->fetchAll();
 }
 
-function loadReports(int $limit = 50): array
+function normalizeReportDateRange(?string $startDate, ?string $endDate): array
+{
+    $startDate = $startDate !== null && $startDate !== '' ? $startDate : null;
+    $endDate = $endDate !== null && $endDate !== '' ? $endDate : null;
+
+    foreach (['Tanggal mulai' => $startDate, 'Tanggal akhir' => $endDate] as $label => $date) {
+        if ($date === null) {
+            continue;
+        }
+        $parsed = DateTimeImmutable::createFromFormat('!Y-m-d', $date);
+        if ($parsed === false || $parsed->format('Y-m-d') !== $date) {
+            throw new InvalidArgumentException($label . ' tidak valid.');
+        }
+    }
+
+    if ($startDate !== null && $endDate !== null && $startDate > $endDate) {
+        throw new InvalidArgumentException('Tanggal mulai tidak boleh melewati tanggal akhir.');
+    }
+
+    return [$startDate, $endDate];
+}
+
+function reportFilter(string $alias, ?array $user, ?string $startDate, ?string $endDate): array
+{
+    $conditions = [];
+    $params = [];
+    if ($user !== null && $user['role'] !== 'admin') {
+        $conditions[] = "{$alias}.user_id = :user_id";
+        $params['user_id'] = (int) $user['id'];
+    }
+    if ($startDate !== null) {
+        $conditions[] = "{$alias}.report_date >= :start_date";
+        $params['start_date'] = $startDate . ' 00:00:00';
+    }
+    if ($endDate !== null) {
+        $conditions[] = "{$alias}.report_date <= :end_date";
+        $params['end_date'] = $endDate . ' 23:59:59';
+    }
+
+    return [
+        'where' => $conditions === [] ? '' : ' WHERE ' . implode(' AND ', $conditions),
+        'params' => $params,
+    ];
+}
+
+function loadReports(?int $limit = 50, ?string $startDate = null, ?string $endDate = null): array
 {
     $pdo = getDatabase();
+    $user = getCurrentUser();
+    [$startDate, $endDate] = normalizeReportDateRange($startDate, $endDate);
+    $filters = reportFilter('r', $user, $startDate, $endDate);
+    $limitSql = $limit === null ? '' : ' LIMIT :limit';
     $stmt = $pdo->prepare("
         SELECT
             r.id,
             r.user_id,
+            u.name AS user_name,
             r.room_id,
             r.report_date,
+            r.status,
             r.status_akhir,
             r.problem,
             r.confidence,
@@ -223,31 +372,52 @@ function loadReports(int $limit = 50): array
             COUNT(rd.id) AS active_indicator_count
         FROM reports r
         JOIN rooms rm ON rm.id = r.room_id
+        JOIN users u ON u.id = r.user_id
         LEFT JOIN report_details rd ON rd.report_id = r.id
         LEFT JOIN indicators i ON i.id = rd.indicator_id
+        {$filters['where']}
         GROUP BY r.id
         ORDER BY r.id DESC
-        LIMIT :limit
+        {$limitSql}
     ");
-    $stmt->bindValue(':limit', max(1, $limit), PDO::PARAM_INT);
+    foreach ($filters['params'] as $name => $value) {
+        $stmt->bindValue(':' . $name, $value, is_int($value) ? PDO::PARAM_INT : PDO::PARAM_STR);
+    }
+    if ($limit !== null) {
+        $stmt->bindValue(':limit', max(1, $limit), PDO::PARAM_INT);
+    }
     $stmt->execute();
     return $stmt->fetchAll();
 }
 
-function getReportStats(): array
+function getReportStats(?string $startDate = null, ?string $endDate = null): array
 {
     $pdo = getDatabase();
+    $user = getCurrentUser();
+    [$startDate, $endDate] = normalizeReportDateRange($startDate, $endDate);
+    $filters = reportFilter('r', $user, $startDate, $endDate);
+    $bindFilters = static function (PDOStatement $stmt) use ($filters): void {
+        foreach ($filters['params'] as $name => $value) {
+            $stmt->bindValue(':' . $name, $value, is_int($value) ? PDO::PARAM_INT : PDO::PARAM_STR);
+        }
+    };
 
-    $summary = $pdo->query("
+    $summaryStmt = $pdo->prepare("
         SELECT
             COUNT(*) AS total,
             COALESCE(SUM(kerugian_rp), 0) AS total_kerugian,
             COALESCE(AVG(confidence), 0) AS avg_confidence
-        FROM reports
-    ")->fetch();
+        FROM reports r
+        {$filters['where']}
+    ");
+    $bindFilters($summaryStmt);
+    $summaryStmt->execute();
+    $summary = $summaryStmt->fetch();
 
     $statusCounts = ['Kritis' => 0, 'Bahaya' => 0, 'Waspada' => 0, 'Aman' => 0];
-    $statusStmt = $pdo->query('SELECT status_akhir, COUNT(*) AS cnt FROM reports GROUP BY status_akhir');
+    $statusStmt = $pdo->prepare("SELECT r.status_akhir, COUNT(*) AS cnt FROM reports r{$filters['where']} GROUP BY r.status_akhir");
+    $bindFilters($statusStmt);
+    $statusStmt->execute();
     foreach ($statusStmt->fetchAll() as $row) {
         $key = (string) $row['status_akhir'];
         if (!isset($statusCounts[$key])) {
@@ -258,13 +428,16 @@ function getReportStats(): array
 
     $roomKerugian = [];
     $roomCounts = [];
-    $roomStmt = $pdo->query("
+    $roomStmt = $pdo->prepare("
         SELECT rm.name AS room_name, COUNT(r.id) AS cnt, COALESCE(SUM(r.kerugian_rp), 0) AS total_loss
         FROM reports r
         JOIN rooms rm ON rm.id = r.room_id
+        {$filters['where']}
         GROUP BY rm.id, rm.name
         ORDER BY total_loss DESC, cnt DESC, rm.name ASC
     ");
+    $bindFilters($roomStmt);
+    $roomStmt->execute();
     foreach ($roomStmt->fetchAll() as $row) {
         $name = (string) $row['room_name'];
         $roomCounts[$name] = (int) $row['cnt'];
@@ -277,7 +450,9 @@ function getReportStats(): array
         '61-79% (Sedang)' => 0,
         '80-100% (Tinggi)' => 0,
     ];
-    $confStmt = $pdo->query('SELECT confidence FROM reports');
+    $confStmt = $pdo->prepare("SELECT r.confidence FROM reports r{$filters['where']}");
+    $bindFilters($confStmt);
+    $confStmt->execute();
     foreach ($confStmt->fetchAll() as $row) {
         $c = (float) $row['confidence'];
         if ($c <= 30) {
@@ -306,8 +481,8 @@ function saveReportTransaction(
     int $roomId,
     array $activeItems,
     array $evaluation,
-    string $notes = '',
-    int $userId = 1
+    int $userId,
+    string $notes = ''
 ): array {
     $pdo = getDatabase();
     $reportDate = date('Y-m-d H:i:s');

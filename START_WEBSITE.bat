@@ -32,13 +32,45 @@ if "%PHP_EXE%"=="" (
 )
 
 echo Menggunakan PHP: %PHP_EXE%
-echo Membuka browser ke http://127.0.0.1:8080/index.php?page=denah ...
-echo.
-echo [INFO] Jangan tutup jendela ini selama website sedang digunakan.
-echo        Tekan Ctrl+C untuk menghentikan server.
+echo Alamat website: http://127.0.0.1:8081/index.php?page=denah
 echo.
 
-start "" "http://127.0.0.1:8080/index.php?page=denah"
-"%PHP_EXE%" -S 127.0.0.1:8080
+set "SITE_URL=http://127.0.0.1:8081/index.php?page=denah"
+set "HEALTH_URL=http://127.0.0.1:8081/login.php"
+
+powershell -NoProfile -Command "try { $response = Invoke-WebRequest -Uri '%HEALTH_URL%' -UseBasicParsing -TimeoutSec 2; if ($response.Content -match 'MBG Clean Control') { exit 0 } } catch { }; exit 1" >nul 2>&1
+if not errorlevel 1 (
+    echo [INFO] Website sudah berjalan. Membuka browser...
+    start "" "%SITE_URL%"
+    exit /b 0
+)
+
+netstat -ano | findstr /R /C:":8081 .*LISTENING" >nul
+if not errorlevel 1 (
+    echo [ERROR] Port 8081 sedang dipakai aplikasi lain.
+    echo Tutup aplikasi tersebut atau minta bantuan untuk mengganti port website.
+    pause
+    exit /b 1
+)
+
+echo Menjalankan server lokal...
+start "MBG Clean Control - Server" /min "%PHP_EXE%" -S 127.0.0.1:8081 -t "%~dp0"
+
+set "SERVER_READY="
+for /L %%I in (1,1,20) do (
+    powershell -NoProfile -Command "try { $response = Invoke-WebRequest -Uri '%HEALTH_URL%' -UseBasicParsing -TimeoutSec 1; if ($response.Content -match 'MBG Clean Control') { exit 0 } } catch { }; exit 1" >nul 2>&1
+    if not errorlevel 1 set "SERVER_READY=1"
+    if defined SERVER_READY goto :server_ready
+    timeout /t 1 /nobreak >nul
+)
+
+echo [ERROR] Server gagal dijalankan. Periksa jendela server PHP.
 pause
+exit /b 1
+
+:server_ready
+echo Membuka website di browser...
+start "" "%SITE_URL%"
+echo [INFO] Server berjalan di jendela yang diminimalkan. Tutup jendela itu untuk menghentikannya.
+exit /b 0
 

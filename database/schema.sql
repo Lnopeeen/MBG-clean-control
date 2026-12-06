@@ -3,9 +3,14 @@ PRAGMA foreign_keys = ON;
 CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL,
-    role TEXT NOT NULL DEFAULT 'admin',
+    role TEXT NOT NULL DEFAULT 'user',
+    username TEXT,
+    password_hash TEXT,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username
+    ON users(username) WHERE username IS NOT NULL AND username <> '';
 
 CREATE TABLE IF NOT EXISTS rooms (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -48,6 +53,7 @@ CREATE TABLE IF NOT EXISTS reports (
     user_id INTEGER NOT NULL DEFAULT 1,
     room_id INTEGER NOT NULL,
     report_date DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    status TEXT DEFAULT 'Pending',
     status_akhir TEXT NOT NULL DEFAULT 'Aman',
     problem TEXT NOT NULL DEFAULT 'Tidak ada masalah',
     confidence REAL NOT NULL DEFAULT 100,
@@ -91,7 +97,7 @@ INSERT OR IGNORE INTO rooms (id, name, code, x, y, width, height, function_desc,
 (14, 'Area Cuci Kotor (Ompreng)',            'ACKO',         85, 660,  90, 120, 'Pencucian ompreng dan wadah makan kotor pasca distribusi.', 'Area Pengeringan, Lobby, Toilet'),
 (15, 'Lobby',                                'LOBBY',       265, 670, 490, 140, 'Area penghubung utama, penerimaan tamu, dan jalur lalu lintas.', 'Area Cuci Kotor (Ompreng), Area Penyimpanan Makanan Siap Antar, Toilet, Area Luar untuk Parkir'),
 (16, 'Toilet',                               'TOILET',       70, 840,  80,  60, 'Fasilitas sanitasi toilet untuk petugas dan relawan.', 'Lobby, Area Cuci Kotor (Ompreng)'),
-(17, 'Area Luar untuk Parkir',               'ALP',         450, 900, 120,  60, 'Area parkir kendaraan operasional dan bongkar muat distribusi.', 'Lobby, Tempat Pembuangan Sampah'),
+(17, 'Area Luar untuk Parkir',               'ALP',         265, 835, 120,  60, 'Area parkir kendaraan operasional dan bongkar muat distribusi.', 'Lobby, Tempat Pembuangan Sampah'),
 (18, 'Tempat Pembuangan Sampah',             'TPS',          70, 980, 120,  60, 'Tempat pengumpulan dan pemilahan sampah akhir sebelum diangkut.', 'Toilet, Area Luar untuk Parkir');
 
 -- =============================================================================

@@ -19,7 +19,7 @@ document.addEventListener('DOMContentLoaded', function () {
     { id: 14, code: 'ACKO',        name: 'Area Cuci Kotor (Ompreng)',           x:  85, y: 660, width:  90, height: 120, latest_status: 'Aman', indicator_count: 11 },
     { id: 15, code: 'LOBBY',       name: 'Lobby',                               x: 265, y: 670, width: 490, height: 140, latest_status: 'Aman', indicator_count: 8 },
     { id: 16, code: 'TOILET',      name: 'Toilet',                              x:  70, y: 840, width:  80, height:  60, latest_status: 'Aman', indicator_count: 10 },
-    { id: 17, code: 'ALP',         name: 'Area Luar untuk Parkir',              x: 450, y: 900, width: 120, height:  60, latest_status: 'Aman', indicator_count: 7 },
+    { id: 17, code: 'ALP',         name: 'Area Luar untuk Parkir',              x: 265, y: 835, width: 120, height:  60, latest_status: 'Aman', indicator_count: 7 },
     { id: 18, code: 'TPS',         name: 'Tempat Pembuangan Sampah',            x:  70, y: 980, width: 120, height:  60, latest_status: 'Aman', indicator_count: 10 }
   ];
 
@@ -70,10 +70,22 @@ document.addEventListener('DOMContentLoaded', function () {
     return { hex: 0x10B981, cssBg: '#10B981', hoverHex: 0x059669, edgeHex: 0x065F46, cssClass: 'status-aman', dotClass: 'dot-aman', barColor: '#06B6D4', icon: '🔵', label: 'Aman' };
   }
 
+  function getWorkflowStatusVisual(status) {
+    const key = String(status || 'Pending').trim().toLowerCase();
+    if (key === 'in progress') {
+      return { value: 'In Progress', label: 'Sedang Dikerjakan', cssClass: 'report-workflow-in-progress' };
+    }
+    if (key === 'resolved') {
+      return { value: 'Resolved', label: 'Selesai', cssClass: 'report-workflow-resolved' };
+    }
+    return { value: 'Pending', label: 'Menunggu', cssClass: 'report-workflow-pending' };
+  }
+
   // DOM References
   const roomListEl = document.getElementById('room-list');
   const roomSearchEl = document.getElementById('room-search');
   const modal = document.getElementById('report-modal');
+  const modalCard = modal.querySelector('.modal-card');
   const modalCloseBtn = document.getElementById('modal-close-btn');
   const modalCancelBtn = document.getElementById('modal-cancel-btn');
   const modalRoomId = document.getElementById('modal-room-id');
@@ -82,6 +94,8 @@ document.addEventListener('DOMContentLoaded', function () {
   const modalRoomIndCount = document.getElementById('modal-room-ind-count');
   const modalRoomFunc = document.getElementById('modal-room-function');
   const modalRoomConn = document.getElementById('modal-room-connections');
+  const modalReportToolbar = document.getElementById('modal-report-toolbar');
+  const modalNotesGroup = document.getElementById('modal-notes-group');
   const btnResetIndicators = document.getElementById('btn-reset-indicators');
   const indicatorCounter = document.getElementById('indicator-counter');
   const modalIndicatorsEl = document.getElementById('modal-indicators');
@@ -99,7 +113,13 @@ document.addEventListener('DOMContentLoaded', function () {
   const modalFeedback = document.getElementById('modal-save-feedback');
   const modalDashboardLink = document.getElementById('modal-dashboard-link');
   const modalSubmitBtn = document.getElementById('modal-submit-btn');
+  const modalRoomReports = document.getElementById('modal-room-reports');
+  const modalRoomReportsList = document.getElementById('modal-room-reports-list');
+  const roomReportStartDate = document.getElementById('room-report-start-date');
+  const roomReportEndDate = document.getElementById('room-report-end-date');
+  const modalFooter = document.getElementById('modal-footer');
   const reportForm = document.getElementById('room-report-form');
+  const isAdmin = window.MBG_USER_ROLE === 'admin';
 
   let activeRoomIndex = -1;
   let totalRoomIndicators = 0;
@@ -333,18 +353,233 @@ document.addEventListener('DOMContentLoaded', function () {
     }
   }
 
+  function renderRoomDashboard(data, roomId) {
+    const reports = Array.isArray(data.reports) ? data.reports : [];
+    const stats = data.stats || {};
+    const counts = stats.status_counts || {};
+    const total = Number(stats.total || 0);
+    const totalLoss = Number(stats.total_kerugian || 0);
+    const averageConfidence = Number(stats.avg_confidence || 0);
+
+    modalRoomIndCount.textContent = total + ' laporan tersimpan';
+    document.getElementById('room-kpi-total').textContent = String(total);
+    const statusBadges = document.getElementById('room-kpi-statuses');
+    statusBadges.textContent = '';
+    [
+      { label: 'Kritis', count: counts.Kritis, className: 'report-status-critical bg-red-100 text-red-700' },
+      { label: 'Bahaya', count: counts.Bahaya, className: 'report-status-danger bg-orange-100 text-orange-700' },
+      { label: 'Waspada', count: counts.Waspada, className: 'report-status-warning bg-yellow-100 text-yellow-700' },
+      { label: 'Aman', count: counts.Aman, className: 'report-status-safe bg-blue-100 text-blue-700' }
+    ].forEach(function (item) {
+      const badge = document.createElement('span');
+      badge.className = 'report-status-badge px-2 py-1 text-xs rounded-md font-semibold ' + item.className;
+      badge.textContent = Number(item.count || 0) + ' ' + item.label;
+      statusBadges.appendChild(badge);
+    });
+    document.getElementById('room-kpi-loss').textContent = formatRupiah(totalLoss);
+    document.getElementById('room-kpi-monthly-loss').textContent =
+      'Per hari (' + formatRupiah(totalLoss * 30) + '/bln)';
+    document.getElementById('room-kpi-confidence').textContent = total > 0 ? averageConfidence.toFixed(1) + '%' : '—';
+    document.getElementById('room-kpi-priority').textContent =
+      String(Number(counts.Kritis || 0) + Number(counts.Bahaya || 0));
+    document.getElementById('room-report-result-count').textContent =
+      'Menampilkan ' + reports.length + ' dari ' + total + ' laporan';
+
+    modalRoomReportsList.innerHTML = '';
+    if (reports.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'room-report-list-empty';
+      empty.textContent = 'Belum ada laporan untuk ruangan ini.';
+      modalRoomReportsList.appendChild(empty);
+    } else {
+      reports.forEach(function (report) {
+        const card = document.createElement('article');
+        card.className = 'room-report-item border rounded-lg p-4 mb-3 hover:bg-gray-50 transition';
+        card.setAttribute('data-report-row', '');
+        card.dataset.reportId = String(report.id);
+
+        const mainRow = document.createElement('div');
+        mainRow.className = 'room-report-item-main';
+        const problemBlock = document.createElement('div');
+        problemBlock.className = 'room-report-item-problem';
+
+        const status = document.createElement('span');
+        const statusVisual = getStatusVisual(report.status_akhir);
+        status.className = 'status-badge ' + statusVisual.cssClass;
+        status.textContent = statusVisual.icon + ' ' + (report.status_akhir || 'Aman');
+        const workflowStatus = getWorkflowStatusVisual(report.status);
+        card.dataset.reportStatus = workflowStatus.value;
+        const workflowBadge = document.createElement('span');
+        workflowBadge.className = 'report-workflow-badge ' + workflowStatus.cssClass;
+        workflowBadge.textContent = workflowStatus.label;
+        problemBlock.appendChild(status);
+        problemBlock.appendChild(workflowBadge);
+
+        mainRow.appendChild(problemBlock);
+
+        const detailPanel = document.createElement('div');
+        detailPanel.className = 'room-report-detail-panel';
+        detailPanel.id = 'room-report-details-' + report.id;
+        detailPanel.hidden = true;
+        const problemDetail = document.createElement('div');
+        problemDetail.className = 'room-report-detail-problem';
+        const problemLabel = document.createElement('span');
+        problemLabel.className = 'room-report-detail-label text-sm font-bold text-gray-800';
+        problemLabel.textContent = 'Masalah Utama: ';
+        const problemText = document.createElement('span');
+        problemText.className = 'room-report-detail-problem-text text-sm text-gray-600';
+        problemText.textContent = report.problem || 'Tidak ada masalah';
+        problemDetail.appendChild(problemLabel);
+        problemDetail.appendChild(problemText);
+
+        const actionDetail = document.createElement('div');
+        actionDetail.className = 'room-report-detail-action bg-green-50 p-3 rounded-md border border-green-200';
+        const actionLabel = document.createElement('span');
+        actionLabel.className = 'room-report-detail-action-label text-sm font-bold text-green-800 block mb-1';
+        actionLabel.textContent = 'Tindakan yang Harus Dilakukan:';
+        const actionText = document.createElement('span');
+        actionText.className = 'room-report-detail-action-text text-sm text-green-700';
+        actionText.textContent = report.solusi || 'Belum ada tindakan yang dicatat.';
+        actionDetail.appendChild(actionLabel);
+        actionDetail.appendChild(actionText);
+
+        detailPanel.appendChild(problemDetail);
+        detailPanel.appendChild(actionDetail);
+        if (report.notes) {
+          const notes = document.createElement('p');
+          notes.className = 'room-report-notes';
+          notes.textContent = 'Catatan Pelapor: ' + report.notes;
+          detailPanel.appendChild(notes);
+        }
+
+        const lossDetail = document.createElement('div');
+        lossDetail.className = 'room-report-detail-loss mt-2 flex items-center gap-2';
+        const lossLabel = document.createElement('span');
+        lossLabel.className = 'room-report-detail-label text-sm font-bold text-gray-800';
+        lossLabel.textContent = 'Estimasi Kerugian:';
+        const lossText = document.createElement('span');
+        lossText.className = 'room-report-detail-loss-value text-sm font-bold text-red-600';
+        lossText.textContent = formatRupiah(report.kerugian_rp || 0) + ' / hari';
+        lossDetail.appendChild(lossLabel);
+        lossDetail.appendChild(lossText);
+        detailPanel.appendChild(lossDetail);
+
+        const footer = document.createElement('div');
+        footer.className = 'room-report-item-footer';
+        const meta = document.createElement('span');
+        meta.className = 'room-report-meta';
+        meta.textContent = (report.user_name || 'User') + ' · ' + (report.report_date || 'Tanggal tidak tersedia');
+        footer.appendChild(meta);
+
+        const actions = document.createElement('div');
+        actions.className = 'room-report-actions report-workflow-actions';
+        const solutionButton = document.createElement('button');
+        solutionButton.type = 'button';
+        solutionButton.className = 'room-report-detail-btn';
+        solutionButton.textContent = 'Detail Laporan';
+        solutionButton.setAttribute('aria-expanded', 'false');
+        solutionButton.setAttribute('aria-controls', detailPanel.id);
+        solutionButton.addEventListener('click', function () {
+          const isExpanded = detailPanel.hidden;
+          detailPanel.hidden = !isExpanded;
+          solutionButton.setAttribute('aria-expanded', String(isExpanded));
+          solutionButton.textContent = isExpanded ? 'Tutup Detail' : 'Detail Laporan';
+        });
+        actions.appendChild(solutionButton);
+
+        const startButton = document.createElement('button');
+        startButton.type = 'button';
+        startButton.className = 'report-status-action report-status-start';
+        startButton.textContent = 'Sedang Dikerjakan';
+        startButton.dataset.reportId = String(report.id);
+        startButton.dataset.nextStatus = 'In Progress';
+        startButton.disabled = workflowStatus.value === 'In Progress' || workflowStatus.value === 'Resolved';
+        actions.appendChild(startButton);
+
+        const resolveButton = document.createElement('button');
+        resolveButton.type = 'button';
+        resolveButton.className = 'report-status-action report-status-resolve';
+        resolveButton.textContent = 'Tandai Selesai';
+        resolveButton.dataset.reportId = String(report.id);
+        resolveButton.dataset.nextStatus = 'Resolved';
+        resolveButton.disabled = workflowStatus.value === 'Resolved';
+        actions.appendChild(resolveButton);
+        footer.appendChild(actions);
+
+        card.appendChild(mainRow);
+        card.appendChild(detailPanel);
+        card.appendChild(footer);
+        modalRoomReportsList.appendChild(card);
+      });
+    }
+
+    const roomStatus = data.room_status || {};
+    const roomIndex = roomData.findIndex(function (room) { return room.id === Number(roomId); });
+    if (roomIndex >= 0) {
+      roomData[roomIndex].report_count = Number(roomStatus.report_count || 0);
+      roomData[roomIndex].latest_status = String(roomStatus.latest_status || 'Aman');
+      roomData[roomIndex].latest_kerugian_rp = Number(roomStatus.latest_kerugian_rp || 0);
+      onStatusChangedHook(roomIndex);
+      renderSidebarList(roomSearchEl ? roomSearchEl.value : '');
+    }
+  }
+
+  async function loadRoomReports(roomId) {
+    if (Number(modalRoomId.value) !== Number(roomId)) return;
+    modalRoomReportsList.innerHTML = '<div class="room-report-list-empty">Memuat laporan ruangan...</div>';
+    modalRoomIndCount.textContent = 'Memuat laporan...';
+    document.getElementById('room-report-result-count').textContent = 'Memuat laporan...';
+    document.getElementById('room-kpi-total').textContent = '—';
+    document.getElementById('room-kpi-statuses').textContent = '';
+    document.getElementById('room-kpi-loss').textContent = '—';
+    document.getElementById('room-kpi-monthly-loss').textContent = '';
+    document.getElementById('room-kpi-confidence').textContent = '—';
+    document.getElementById('room-kpi-priority').textContent = '—';
+    const query = new URLSearchParams({ room_id: String(roomId) });
+    if (roomReportStartDate.value) query.set('start_date', roomReportStartDate.value);
+    if (roomReportEndDate.value) query.set('end_date', roomReportEndDate.value);
+
+    try {
+      const response = await fetch('includes/get_room_info.php?' + query.toString());
+      const data = await response.json();
+      if (!response.ok || !data.success) throw new Error(data.error || 'Gagal memuat laporan.');
+      if (Number(modalRoomId.value) !== Number(roomId)) return;
+      renderRoomDashboard(data, roomId);
+    } catch (error) {
+      if (Number(modalRoomId.value) !== Number(roomId)) return;
+      modalRoomReportsList.innerHTML = '';
+      const errorMessage = document.createElement('div');
+      errorMessage.className = 'room-report-list-empty alert-error';
+      errorMessage.textContent = error.message || 'Gagal memuat laporan ruangan.';
+      modalRoomReportsList.appendChild(errorMessage);
+    }
+  }
+
+  document.getElementById('room-report-apply-filter').addEventListener('click', function () {
+    const roomId = Number(modalRoomId.value);
+    if (roomId) loadRoomReports(roomId);
+  });
+
+  document.getElementById('room-report-reset-filter').addEventListener('click', function () {
+    roomReportStartDate.value = '';
+    roomReportEndDate.value = '';
+    const roomId = Number(modalRoomId.value);
+    if (roomId) loadRoomReports(roomId);
+  });
+
   function openRoomModal(index) {
     const room = roomData[index];
     if (!room) return;
 
     activeRoomIndex = index;
     isModalOpen = true;
+    document.body.classList.add('modal-open');
     onModalToggleHook(true);
 
     modalRoomId.value = String(room.id);
     modalRoomTitle.textContent = String(index + 1).padStart(2, '0') + '. ' + room.name;
     modalRoomCode.textContent = room.code;
-    modalRoomIndCount.textContent = room.indicator_count + ' indikator relevan';
+    modalRoomIndCount.textContent = isAdmin ? 'Laporan user' : room.indicator_count + ' indikator relevan';
     modalRoomFunc.textContent = room.function_desc || 'Area fasilitas layanan sanitasi MBG.';
     modalRoomConn.textContent = room.connections ? 'Terhubung dengan: ' + room.connections : '';
     if (modalNotesEl) modalNotesEl.value = '';
@@ -353,6 +588,14 @@ document.addEventListener('DOMContentLoaded', function () {
     modalDashboardLink.classList.add('hidden');
     modalSubmitBtn.disabled = false;
     modalSubmitBtn.textContent = 'Simpan Laporan';
+    modalSubmitBtn.hidden = isAdmin;
+    modalFooter.hidden = isAdmin;
+    modalReportToolbar.hidden = isAdmin;
+    modalNotesGroup.hidden = isAdmin;
+    modalFcResult.hidden = isAdmin;
+    modalIndicatorsEl.hidden = isAdmin;
+    modalRoomReports.classList.toggle('hidden', !isAdmin);
+    modalRoomReportsList.innerHTML = '';
 
     renderInferenceCard({
       status: 'Aman',
@@ -367,11 +610,17 @@ document.addEventListener('DOMContentLoaded', function () {
     });
 
     modal.classList.add('open');
-    loadRoomIndicators(room.id);
+    modalCard.scrollTop = 0;
+    if (isAdmin) {
+      loadRoomReports(room.id);
+    } else {
+      loadRoomIndicators(room.id);
+    }
   }
 
   function closeRoomModal() {
     modal.classList.remove('open');
+    document.body.classList.remove('modal-open');
     activeRoomIndex = -1;
     isModalOpen = false;
     onModalToggleHook(false);
@@ -398,6 +647,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
   reportForm.addEventListener('submit', async function (event) {
     event.preventDefault();
+    if (isAdmin) return;
     const roomId = Number(modalRoomId.value);
     if (!roomId) return;
 
@@ -468,6 +718,7 @@ document.addEventListener('DOMContentLoaded', function () {
   function mount2DFallback() {
     const canvasEl = document.getElementById('mbg-canvas');
     const labelsEl = document.getElementById('mbg-labels');
+    const fallbackToggleBtn = document.getElementById('mbg-open');
     if (canvasEl) canvasEl.style.display = 'none';
     if (labelsEl) labelsEl.style.display = 'none';
 
@@ -475,6 +726,21 @@ document.addEventListener('DOMContentLoaded', function () {
     wrap.className = 'fallback-2d-wrap';
     const board = document.createElement('div');
     board.className = 'fallback-2d-board';
+    let fallbackOpen = false;
+
+    function setFallbackOpen(open) {
+      fallbackOpen = open;
+      board.classList.toggle('is-collapsed', !open);
+      fallbackToggleBtn.textContent = open ? 'Tutup denah' : 'Buka denah';
+    }
+
+    board.addEventListener('click', function () {
+      if (!fallbackOpen) setFallbackOpen(true);
+    });
+
+    fallbackToggleBtn.addEventListener('click', function () {
+      setFallbackOpen(!fallbackOpen);
+    });
 
     const roomEls = [];
     roomData.forEach(function (room, index) {
@@ -499,6 +765,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
     wrap.appendChild(board);
     container.appendChild(wrap);
+    setFallbackOpen(false);
 
     onStatusChangedHook = function (idx) {
       const vis = getStatusVisual(roomData[idx].latest_status);
@@ -530,7 +797,7 @@ document.addEventListener('DOMContentLoaded', function () {
   const toggleBtn = document.getElementById('mbg-open');
   const resetCamBtn = document.getElementById('mbg-reset-cam');
 
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
   renderer.setClearColor(0xFFFFFF, 1);
 
   const scene = new THREE.Scene();
@@ -633,7 +900,7 @@ document.addEventListener('DOMContentLoaded', function () {
       new THREE.LineBasicMaterial({ color: vis.edgeHex })
     );
     mesh.add(edges);
-    mesh.userData = { index: index, x: x, z: z };
+    mesh.userData = { index: index, x: x, z: z, visualState: 'normal' };
     mesh.visible = true;
     group.add(mesh);
     rooms.push(mesh);
@@ -665,13 +932,15 @@ document.addEventListener('DOMContentLoaded', function () {
   onStatusChangedHook = function (idx) {
     updateRoomLabelStatus(idx);
     measureLabelDims();
+    rooms[idx].userData.visualState = '';
+    startLoop();
   };
 
   let azimuth = 0.42;
   let polar = 0.78;
   let radius = 26;
-  let open = true;
-  let progress = 1;
+  let open = false;
+  let progress = 0;
   let down = null;
   let moved = 0;
   let viewWidth = 1;
@@ -691,7 +960,10 @@ document.addEventListener('DOMContentLoaded', function () {
     camera.updateProjectionMatrix();
     measureLabelDims();
   }
-  window.addEventListener('resize', resize);
+  window.addEventListener('resize', function () {
+    resize();
+    startLoop();
+  });
   resize();
 
   function hitAtClientXY(clientX, clientY) {
@@ -710,14 +982,17 @@ document.addEventListener('DOMContentLoaded', function () {
     if (!open) selected = -1;
     toggleBtn.textContent = open ? 'Tutup denah' : 'Buka denah';
     highlightSidebarItem(selected);
+    startLoop();
   }
 
+  toggleBtn.textContent = 'Buka denah';
   toggleBtn.addEventListener('click', toggleFloorPlan);
   if (resetCamBtn) {
     resetCamBtn.addEventListener('click', function () {
       azimuth = 0.42;
       polar = 0.78;
       radius = 26;
+      startLoop();
     });
   }
 
@@ -737,9 +1012,19 @@ document.addEventListener('DOMContentLoaded', function () {
       azimuth -= dx * 0.006;
       polar = Math.min(1.42, Math.max(0.28, polar - dy * 0.006));
       down = { x: event.clientX, y: event.clientY };
+      startLoop();
     } else if (!isModalOpen) {
       pendingHoverEvent = { x: event.clientX, y: event.clientY };
+      startLoop();
     }
+  });
+
+  canvas.addEventListener('pointerleave', function () {
+    if (down) return;
+    pendingHoverEvent = null;
+    hover = -1;
+    canvas.style.cursor = 'grab';
+    startLoop();
   });
 
   canvas.addEventListener('pointerup', function (event) {
@@ -759,6 +1044,7 @@ document.addEventListener('DOMContentLoaded', function () {
   canvas.addEventListener('wheel', function (event) {
     event.preventDefault();
     radius = Math.min(55, Math.max(13, radius + event.deltaY * 0.02));
+    startLoop();
   }, { passive: false });
 
   const projected = new THREE.Vector3();
@@ -795,7 +1081,11 @@ document.addEventListener('DOMContentLoaded', function () {
   function loop(now) {
     frameId = null;
     if (isModalOpen || document.hidden) return;
-    frameId = requestAnimationFrame(loop);
+    const targetProgress = open ? 1 : 0;
+    progress += (targetProgress - progress) * 0.09;
+    const progressAnimating = Math.abs(targetProgress - progress) > 0.001;
+    if (!progressAnimating) progress = targetProgress;
+    let needsAnotherFrame = progressAnimating;
 
     // Run throttled hover raycast once per frame
     if (pendingHoverEvent) {
@@ -805,15 +1095,12 @@ document.addEventListener('DOMContentLoaded', function () {
       pendingHoverEvent = null;
     }
 
-    const time = now * 0.001;
-    progress += ((open ? 1 : 0) - progress) * 0.09;
     const scale = SMALL + (1 - SMALL) * ease(progress);
-    if (!open && !down) azimuth += 0.004;
 
     group.scale.setScalar(scale);
     shadow.scale.setScalar(scale);
-    group.position.y = 1.6 + Math.sin(time * 1.1) * 0.1;
-    shadow.material.opacity = 0.85 - Math.sin(time * 1.1) * 0.08;
+    group.position.y = 1.6;
+    shadow.material.opacity = 0.82;
     group.updateMatrixWorld(true);
 
     camera.position.set(
@@ -827,7 +1114,9 @@ document.addEventListener('DOMContentLoaded', function () {
     for (let index = 0; index < rooms.length; index++) {
       const mesh = rooms[index];
       const level = ease(Math.min(1, Math.max(0, progress * 1.5 - (index / roomData.length) * 0.45)));
-      hoverValues[index] += ((index === hover || index === selected ? 1 : 0) - hoverValues[index]) * 0.18;
+      const targetHover = index === hover || index === selected ? 1 : 0;
+      hoverValues[index] += (targetHover - hoverValues[index]) * 0.18;
+      if (Math.abs(targetHover - hoverValues[index]) > 0.001) needsAnotherFrame = true;
       mesh.visible = level > 0.02;
 
       const lift = GAP * level + hoverValues[index] * 0.42;
@@ -835,12 +1124,15 @@ document.addEventListener('DOMContentLoaded', function () {
       mesh.material.opacity = 0.92 * level;
 
       const vis = getStatusVisual(roomData[index].latest_status);
+      let visualState = 'normal';
       if (index === selected) {
-        mesh.material.color.setHex(0x22D3EE);
+        visualState = 'selected';
       } else if (index === hover) {
-        mesh.material.color.setHex(vis.hoverHex);
-      } else {
-        mesh.material.color.setHex(vis.hex);
+        visualState = 'hover';
+      }
+      if (mesh.userData.visualState !== visualState) {
+        mesh.material.color.setHex(visualState === 'selected' ? 0x22D3EE : visualState === 'hover' ? vis.hoverHex : vis.hex);
+        mesh.userData.visualState = visualState;
       }
 
       feet[index].material.opacity = 0.42 * level;
@@ -906,6 +1198,9 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     renderer.render(scene, camera);
+    if (needsAnotherFrame && !isModalOpen && !document.hidden) {
+      frameId = requestAnimationFrame(loop);
+    }
   }
 
   startLoop();

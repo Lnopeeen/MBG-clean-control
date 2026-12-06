@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/db.php';
 startAppSession();
+$currentUser = requireAdmin();
 $csrfToken = ensureCsrfToken();
 
 $errors = [];
@@ -88,7 +89,7 @@ require __DIR__ . '/includes/header.php';
             <tr>
               <th>ID</th>
               <th>Indikator (IF)</th>
-              <th>Bobot Min</th>
+              <th title="Batas minimal bobot indikator yang harus dicentang agar Rule ini dapat dieksekusi oleh sistem.">Min. Bobot</th>
               <th>Kesimpulan Masalah (THEN)</th>
               <th>Status</th>
               <th>Severity</th>
@@ -124,7 +125,7 @@ require __DIR__ . '/includes/header.php';
                       method="post"
                       action="rules.php"
                       style="display:inline;"
-                      onsubmit="return confirm('Hapus aturan #<?= (int) $rule['id'] ?> (<?= htmlspecialchars((string) $rule['indicator_code'], ENT_QUOTES, 'UTF-8') ?>)?');"
+                      onsubmit="return confirm('Yakin ingin menghapus data ini?');"
                     >
                       <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>">
                       <input type="hidden" name="op" value="delete">

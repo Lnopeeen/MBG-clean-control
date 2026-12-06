@@ -4,6 +4,14 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/db.php';
 startAppSession();
+$currentUser = getCurrentUser();
+
+if ($currentUser === null || $currentUser['role'] !== 'admin') {
+    http_response_code($currentUser === null ? 401 : 403);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode(['success' => false, 'error' => 'Aksi ini hanya untuk admin.'], JSON_UNESCAPED_UNICODE);
+    exit;
+}
 
 $isJsonRequest = str_contains(strtolower((string) ($_SERVER['CONTENT_TYPE'] ?? '')), 'application/json')
     || str_contains(strtolower((string) ($_SERVER['HTTP_ACCEPT'] ?? '')), 'application/json');

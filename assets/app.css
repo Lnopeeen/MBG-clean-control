@@ -54,6 +54,10 @@ a {
   display: none !important;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 /* ===== Top Navigation Bar ===== */
 .app-header {
   position: sticky;
@@ -335,6 +339,17 @@ a {
   border-radius: 14px;
 }
 
+.fallback-2d-board.is-collapsed {
+  width: min(60%, 380px);
+  aspect-ratio: 860 / 180;
+  cursor: pointer;
+  box-shadow: 0 12px 24px rgba(15, 23, 42, 0.12);
+}
+
+.fallback-2d-board.is-collapsed .fallback-2d-room {
+  display: none;
+}
+
 .fallback-2d-room {
   position: absolute;
   border-radius: 6px;
@@ -540,16 +555,20 @@ a {
   border: 1px solid rgba(34, 211, 238, 0.42);
 }
 
-/* ===== Modal Overlay (No expensive backdrop-filter blur over WebGL) ===== */
+/* ===== Modal Overlay ===== */
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 60;
-  background: rgba(15, 23, 42, 0.48);
+  z-index: 1000;
+  isolation: isolate;
+  background: rgba(0, 0, 0, 0.6);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
   display: none;
   align-items: center;
   justify-content: center;
   padding: 16px;
+  overscroll-behavior: contain;
 }
 
 .modal-backdrop.open {
@@ -559,14 +578,19 @@ a {
 .modal-card {
   width: 100%;
   max-width: 780px;
-  max-height: 92vh;
+  max-height: 90vh;
   overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  position: relative;
   background: #FFFFFF;
   border: 1px solid var(--border);
-  border-radius: 16px;
+  border-radius: 12px;
   box-shadow: 0 20px 44px rgba(15, 23, 42, 0.22);
   padding: 22px 24px;
 }
+
+body.modal-open { overflow: hidden; }
 
 .modal-header {
   display: flex;
@@ -919,6 +943,22 @@ a {
   text-transform: uppercase;
   letter-spacing: 0.05em;
   color: var(--text-muted);
+}
+
+.fc-subbox-label-problem {
+  color: #DC2626;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.fc-subbox-label-action {
+  color: #15803D;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: normal;
+  text-transform: none;
 }
 
 .fc-list {
@@ -1414,7 +1454,500 @@ a {
 }
 
 @media (max-width: 600px) {
+  .app-header {
+    height: auto;
+    min-height: 62px;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 5px;
+    padding: 10px 14px;
+  }
+  .main-nav {
+    width: 100%;
+    height: 42px;
+    overflow-x: auto;
+    justify-content: flex-start;
+  }
+  .main-nav a {
+    height: 42px;
+    flex: 0 0 auto;
+    padding: 0 10px;
+    white-space: nowrap;
+  }
   .kpi-grid { grid-template-columns: 1fr; }
   .indicator-row { flex-direction: column; }
   .indicator-weight-wrap { align-items: flex-start; padding-left: 28px; }
+}
+
+.user-nav-label {
+  padding: 0 8px;
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.15;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.user-nav-label span {
+  display: block;
+  margin-top: 3px;
+  color: var(--text-muted);
+  font-size: 10px;
+  text-transform: uppercase;
+}
+
+.logout-form { margin: 0; }
+
+.nav-logout {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #FFFFFF;
+  color: var(--text-secondary);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.nav-logout:hover { background: var(--surface-2); }
+
+.auth-page {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 28px 16px;
+  background: var(--surface-2);
+}
+
+.auth-card {
+  width: min(100%, 460px);
+  padding: 30px;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: #FFFFFF;
+  box-shadow: 0 18px 48px rgba(15, 23, 42, 0.08);
+}
+
+.auth-brand { margin-bottom: 28px; }
+.auth-card .page-title { margin: 0; font-size: 25px; }
+.auth-card .page-subtitle { margin: 7px 0 20px; }
+.auth-form { display: grid; gap: 8px; }
+.auth-form .field-label:not(:first-of-type) { margin-top: 8px; }
+.auth-submit { width: 100%; justify-content: center; margin-top: 12px; }
+.auth-links { margin: 16px 0 0; color: var(--text-muted); font-size: 13px; }
+
+.manager-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 18px 0;
+}
+
+.manager-tabs a {
+  padding: 8px 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--text-secondary);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.manager-tabs a.active,
+.manager-tabs a:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-darker);
+}
+
+.manager-form-card h2 {
+  margin: 0 0 16px;
+  font-size: 17px;
+}
+
+.manager-help {
+  display: block;
+  margin: 5px 0 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.manager-room-picker {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.manager-room-picker .manager-field {
+  width: min(100%, 420px);
+}
+
+.manager-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.manager-field { min-width: 0; }
+.manager-field > span {
+  display: block;
+  margin-bottom: 5px;
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.manager-field-wide { grid-column: 1 / -1; }
+.manager-form-actions { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; }
+.manager-delete-form { display: inline-block; margin: 0 0 0 5px; }
+
+.room-reports-view {
+  margin-top: 14px;
+  border-top: 1px solid var(--border);
+  padding-top: 14px;
+}
+
+.room-reports-view h3 { margin: 0 0 10px; font-size: 14px; }
+
+.room-report-meta { color: var(--text-muted); font-size: 11.5px; }
+
+.modal-dashboard-card {
+  width: min(1024px, 96vw);
+  max-width: 1024px;
+  max-height: 90vh;
+  padding: 20px;
+}
+
+.room-dashboard-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.room-dashboard-heading h3 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.room-dashboard-heading p {
+  margin: 4px 0 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.room-report-date-filter {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.room-report-date-filter .manager-field {
+  width: 145px;
+}
+
+.room-report-date-filter .notes-input {
+  padding: 7px 9px;
+  font-size: 12px;
+}
+
+.room-report-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin: 16px 0 24px;
+}
+
+.room-report-kpi-grid .card-white { padding: 16px; }
+.room-report-kpi-grid .kpi-value { font-size: 19px; }
+.room-report-kpi-grid .kpi-sub { font-size: 10.5px; }
+.room-report-kpi-grid .kpi-help-copy {
+  margin-top: 5px;
+  color: var(--text-muted);
+  font-size: 10px;
+  line-height: 1.4;
+}
+
+.room-report-list-section {
+  margin-top: 10px;
+}
+
+.room-report-list-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.room-report-list-heading h4 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.room-report-list {
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+
+.room-report-item {
+  min-width: 0;
+  margin-bottom: 12px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #FFFFFF;
+  transition: background-color 0.15s ease;
+}
+
+.room-report-item:hover { background: #F9FAFB; }
+.room-report-item:last-child { margin-bottom: 0; }
+
+.room-report-item-main,
+.room-report-item-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+
+.room-report-item-problem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.room-report-item-problem .status-badge { flex: 0 0 auto; }
+.room-report-detail-panel {
+  margin-top: 10px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #F9FAFB;
+}
+
+.room-report-detail-problem {
+  margin-bottom: 10px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.room-report-detail-label {
+  color: #1F2937;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.room-report-detail-problem-text {
+  color: #4B5563;
+  font-size: 13px;
+}
+
+.room-report-detail-action {
+  padding: 12px;
+  border: 1px solid #BBF7D0;
+  border-radius: 6px;
+  background: #F0FDF4;
+}
+
+.room-report-detail-action-label {
+  display: block;
+  margin-bottom: 4px;
+  color: #166534;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.room-report-detail-action-text {
+  color: #15803D;
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.room-report-notes {
+  margin: 8px 0 0;
+  color: var(--text-muted);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.room-report-detail-loss {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.room-report-detail-loss-value {
+  color: #DC2626;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.room-report-detail-panel .room-report-notes {
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.room-report-item-footer {
+  margin-top: 8px;
+}
+
+.room-report-item-footer .room-report-meta {
+  min-width: 0;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.room-report-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex: 0 0 auto;
+  gap: 8px;
+}
+
+.room-report-detail-btn {
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: #2563EB;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.room-report-detail-btn:hover { color: #1D4ED8; text-decoration: underline; }
+
+.room-report-list-empty {
+  padding: 20px 12px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 10px;
+  color: var(--text-muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+.room-report-list-empty.alert-error {
+  border-style: solid;
+  color: #B91C1C;
+}
+
+.report-status-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.report-status-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.report-status-critical { background: #FEE2E2; color: #B91C1C; }
+.report-status-danger { background: #FFEDD5; color: #C2410C; }
+.report-status-warning { background: #FEF3C7; color: #A16207; }
+.report-status-safe { background: #DBEAFE; color: #1D4ED8; }
+
+.report-workflow-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.report-workflow-pending {
+  background: #F3F4F6;
+  color: #4B5563;
+}
+
+.report-workflow-in-progress {
+  background: #FEF3C7;
+  color: #B45309;
+}
+
+.report-workflow-resolved {
+  background: #DCFCE7;
+  color: #15803D;
+}
+
+.report-workflow-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.report-status-action {
+  padding: 6px 9px;
+  border: 0;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.15s ease, opacity 0.15s ease;
+}
+
+.report-status-start {
+  background: #FEF3C7;
+  color: #B45309;
+}
+
+.report-status-start:hover:not(:disabled) { background: #FDE68A; }
+
+.report-status-resolve {
+  background: #DCFCE7;
+  color: #15803D;
+}
+
+.report-status-resolve:hover:not(:disabled) { background: #BBF7D0; }
+
+.report-status-action:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+@media (max-width: 920px) {
+  .user-nav-label { display: none; }
+  .nav-logout { padding: 7px; font-size: 11.5px; }
+  .room-report-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .room-dashboard-heading { flex-direction: column; }
+}
+
+@media (max-width: 600px) {
+  .auth-card { padding: 22px; }
+  .manager-form { grid-template-columns: 1fr; }
+  .manager-room-picker { align-items: stretch; flex-direction: column; }
+  .manager-room-picker .manager-field { width: 100%; }
+  .manager-field-wide, .manager-form-actions { grid-column: 1; }
+  .modal-dashboard-card { width: 100%; max-height: 90vh; padding: 14px; }
+  .room-report-date-filter { width: 100%; }
+  .room-report-date-filter .manager-field { flex: 1 1 125px; width: auto; }
+  .room-report-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .room-report-item-main { flex-wrap: wrap; }
+  .room-report-item-footer { flex-wrap: wrap; }
+  .room-report-item-footer .room-report-meta { flex: 1 1 100%; }
+  .room-report-actions { margin-left: auto; }
+}
+
+@media (min-width: 768px) {
+  .room-report-kpi-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }

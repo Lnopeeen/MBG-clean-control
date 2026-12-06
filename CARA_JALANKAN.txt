@@ -9,7 +9,7 @@ CARA 1 — PALING MUDAH (1 KLIK):
 1. Pastikan PHP / Laragon / XAMPP terpasang di Windows.
 2. Klik dua kali file: START_WEBSITE.bat
 3. Browser akan otomatis terbuka ke:
-   http://127.0.0.1:8080/index.php?page=denah
+http://127.0.0.1:8081/index.php?page=denah
 
 CARA 2 — VIA LARAGON / XAMPP:
 1. Salin folder ini ke:
@@ -22,6 +22,18 @@ HALAMAN UTAMA:
 - Denah 3D & Laporan : index.php?page=denah
 - Dashboard Hasil    : dashboard.php
 - Daftar Aturan FC   : rules.php
+- Kelola Data Admin  : manage.php
 - Cek Kesiapan       : cek_sistem.php
+
+DENAH DAN KELOLA DATA:
+- Denah terbuka dalam keadaan tertutup. Klik denah untuk membukanya.
+- Admin memilih ruangan yang sudah ada untuk mengelola indikatornya.
+- Ruangan/denah tidak dibuat atau diedit melalui menu Kelola Data.
+
+AKUN PERTAMA:
+1. Buka halaman Login.
+2. Pilih "Siapkan akun admin pertama" dan buat username serta kata sandi admin.
+3. Admin mendaftarkan user melalui menu "Kelola Data".
+4. User hanya melihat laporan miliknya beserta status penanganan; admin melihat laporan semua user dan dapat mengelola indikator, aturan, akun, serta status laporan.
 ============================================================
 

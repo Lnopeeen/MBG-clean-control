@@ -7,6 +7,12 @@ header('Content-Type: application/json; charset=utf-8');
 require_once dirname(__DIR__) . '/db.php';
 
 try {
+    if (getCurrentUser() === null) {
+        http_response_code(401);
+        echo json_encode(['success' => false, 'error' => 'Silakan login terlebih dahulu.'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
     $roomId = isset($_GET['room_id']) ? (int) $_GET['room_id'] : null;
     $roomCode = isset($_GET['room_code']) ? (string) $_GET['room_code'] : null;
     $roomName = isset($_GET['room_name']) ? (string) $_GET['room_name'] : null;

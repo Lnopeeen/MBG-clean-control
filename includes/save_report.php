@@ -5,6 +5,14 @@ declare(strict_types=1);
 require_once dirname(__DIR__) . '/db.php';
 require_once dirname(__DIR__) . '/forward_chaining.php';
 startAppSession();
+$currentUser = getCurrentUser();
+
+if ($currentUser === null || $currentUser['role'] !== 'user') {
+    http_response_code($currentUser === null ? 401 : 403);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode(['success' => false, 'error' => 'Hanya user yang dapat membuat laporan.'], JSON_UNESCAPED_UNICODE);
+    exit;
+}
 
 $isJsonRequest = str_contains(strtolower((string) ($_SERVER['CONTENT_TYPE'] ?? '')), 'application/json')
     || str_contains(strtolower((string) ($_SERVER['HTTP_ACCEPT'] ?? '')), 'application/json')
@@ -68,7 +76,7 @@ try {
 
     $activeFacts = normalizeWorkingMemory($rawIndicators);
     $evaluation = cek_aturan($activeFacts);
-    $saved = saveReportTransaction((int) $room['id'], $activeFacts, $evaluation, $notes, 1);
+    $saved = saveReportTransaction((int) $room['id'], $activeFacts, $evaluation, (int) $currentUser['id'], $notes);
 
     if ($isJsonRequest) {
         header('Content-Type: application/json; charset=utf-8');

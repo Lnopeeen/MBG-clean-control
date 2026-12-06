@@ -4,10 +4,35 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/db.php';
 startAppSession();
+$currentUser = requireLogin();
 $csrfToken = ensureCsrfToken();
 
-$reports = loadReports(50);
-$stats = getReportStats();
+$rawStartDate = isset($_GET['start_date']) && is_string($_GET['start_date']) ? $_GET['start_date'] : null;
+$rawEndDate = isset($_GET['end_date']) && is_string($_GET['end_date']) ? $_GET['end_date'] : null;
+$dateError = '';
+try {
+    [$startDate, $endDate] = normalizeReportDateRange($rawStartDate, $rawEndDate);
+} catch (InvalidArgumentException $e) {
+    http_response_code(400);
+    $dateError = $e->getMessage();
+    [$startDate, $endDate] = [null, null];
+}
+
+$reports = $dateError === '' ? loadReports(50, $startDate, $endDate) : [];
+$stats = $dateError === '' ? getReportStats($startDate, $endDate) : [
+    'total' => 0,
+    'total_kerugian' => 0,
+    'avg_confidence' => 0,
+    'status_counts' => ['Kritis' => 0, 'Bahaya' => 0, 'Waspada' => 0, 'Aman' => 0],
+    'room_counts' => [],
+    'room_kerugian' => [],
+    'confidence_buckets' => [
+        '0-30% (Belum jelas)' => 0,
+        '31-60% (Rendah)' => 0,
+        '61-79% (Sedang)' => 0,
+        '80-100% (Tinggi)' => 0,
+    ],
+];
 $statusCounts = $stats['status_counts'];
 $roomKerugian = $stats['room_kerugian'];
 $confidenceBuckets = $stats['confidence_buckets'];
@@ -22,6 +47,15 @@ function statusMeta(string $status): array
         'bahaya'  => ['class' => 'status-bahaya',  'icon' => '🟠'],
         'waspada' => ['class' => 'status-waspada', 'icon' => '🟡'],
         default   => ['class' => 'status-aman',    'icon' => '🔵'],
+    };
+}
+
+function reportWorkflowStatusMeta(string $status): array
+{
+    return match (strtolower(trim($status))) {
+        'in progress' => ['value' => 'In Progress', 'label' => 'Sedang Dikerjakan', 'class' => 'report-workflow-in-progress'],
+        'resolved' => ['value' => 'Resolved', 'label' => 'Selesai', 'class' => 'report-workflow-resolved'],
+        default => ['value' => 'Pending', 'label' => 'Menunggu', 'class' => 'report-workflow-pending'],
     };
 }
 
@@ -49,11 +83,38 @@ require __DIR__ . '/includes/header.php';
       <div>
         <p class="eyebrow">Monitoring &amp; Analisis Dampak Finansial</p>
         <h1 class="page-title">Dashboard Hasil Laporan</h1>
-        <p class="page-subtitle">Ringkasan deteksi masalah Forward Chaining, tingkat confidence, estimasi kerugian rupiah, dan rekomendasi solusi.</p>
+        <p class="page-subtitle"><?= $currentUser['role'] === 'admin'
+          ? 'Ringkasan seluruh laporan user, estimasi kerugian, confidence, dan prioritas tindakan.'
+          : 'Ringkasan laporan yang kamu buat, estimasi kerugian, confidence, dan rekomendasi solusi.' ?></p>
       </div>
       <div class="btn-group">
-        <a href="index.php?page=denah" class="btn-primary">+ Buat Laporan Baru</a>
+        <a href="index.php?page=denah" class="btn-primary"><?= $currentUser['role'] === 'admin' ? 'Lihat Denah' : '+ Buat Laporan Baru' ?></a>
       </div>
+    </div>
+
+    <div class="card-white card-pad mt-section">
+      <?php if ($dateError !== ''): ?>
+        <div class="alert-banner alert-error"><?= htmlspecialchars($dateError, ENT_QUOTES, 'UTF-8') ?></div>
+      <?php endif; ?>
+      <form method="get" action="dashboard.php" style="display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px;">
+        <label class="manager-field">
+          <span>Tanggal mulai</span>
+          <input class="notes-input" type="date" name="start_date" value="<?= htmlspecialchars((string) $rawStartDate, ENT_QUOTES, 'UTF-8') ?>">
+        </label>
+        <label class="manager-field">
+          <span>Tanggal akhir</span>
+          <input class="notes-input" type="date" name="end_date" value="<?= htmlspecialchars((string) $rawEndDate, ENT_QUOTES, 'UTF-8') ?>">
+        </label>
+        <button class="btn-primary" type="submit">Filter</button>
+        <a href="dashboard.php" class="btn-secondary">Reset</a>
+        <?php $exportQuery = http_build_query(array_filter([
+            'start_date' => $startDate,
+            'end_date' => $endDate,
+        ], static fn(?string $value): bool => $value !== null)); ?>
+        <?php if ($dateError === ''): ?>
+          <a href="export_pdf.php<?= $exportQuery !== '' ? '?' . htmlspecialchars($exportQuery, ENT_QUOTES, 'UTF-8') : '' ?>" class="btn-secondary">Export PDF</a>
+        <?php endif; ?>
+      </form>
     </div>
 
     <!-- Primary KPI Summary Cards -->
@@ -61,9 +122,12 @@ require __DIR__ . '/includes/header.php';
       <div class="card-white card-pad">
         <p class="kpi-label">Total Laporan</p>
         <p class="kpi-value"><?= $totalReports ?></p>
-        <p class="kpi-sub">
-          🔴 <?= (int) $statusCounts['Kritis'] ?> · 🟠 <?= (int) $statusCounts['Bahaya'] ?> · 🟡 <?= (int) $statusCounts['Waspada'] ?> · 🔵 <?= (int) $statusCounts['Aman'] ?>
-        </p>
+        <div class="report-status-badges flex flex-wrap gap-2 mt-3">
+          <span class="report-status-badge report-status-critical px-2 py-1 bg-red-100 text-red-700 text-xs rounded-md font-semibold"><?= (int) ($statusCounts['Kritis'] ?? 0) ?> Kritis</span>
+          <span class="report-status-badge report-status-danger px-2 py-1 bg-orange-100 text-orange-700 text-xs rounded-md font-semibold"><?= (int) ($statusCounts['Bahaya'] ?? 0) ?> Bahaya</span>
+          <span class="report-status-badge report-status-warning px-2 py-1 bg-yellow-100 text-yellow-700 text-xs rounded-md font-semibold"><?= (int) ($statusCounts['Waspada'] ?? 0) ?> Waspada</span>
+          <span class="report-status-badge report-status-safe px-2 py-1 bg-blue-100 text-blue-700 text-xs rounded-md font-semibold"><?= (int) ($statusCounts['Aman'] ?? 0) ?> Aman</span>
+        </div>
       </div>
       <div class="card-white card-pad">
         <p class="kpi-label kpi-label-red">Total Estimasi Kerugian</p>
@@ -119,7 +183,7 @@ require __DIR__ . '/includes/header.php';
     <!-- Recent Reports Table with Delete -->
     <div class="card-white table-card mt-section">
       <div class="card-head">
-        <h2>Riwayat Laporan Terbaru (Maks. 50)</h2>
+        <h2><?= $currentUser['role'] === 'admin' ? 'Semua Laporan User' : 'Laporan Saya' ?> (Maks. 50)</h2>
         <span class="chip-muted">Menampilkan <?= count($reports) ?> laporan</span>
       </div>
       <div class="table-scroll">
@@ -127,25 +191,33 @@ require __DIR__ . '/includes/header.php';
           <thead>
             <tr>
               <th>Ruangan</th>
+              <?php if ($currentUser['role'] === 'admin'): ?><th>Dibuat oleh</th><?php endif; ?>
               <th>Masalah Terdeteksi</th>
               <th>Confidence</th>
               <th>Kerugian / Hari</th>
               <th>Solusi</th>
               <th>Tanggal</th>
-              <th class="cell-right">Aksi</th>
+              <th>Status</th>
+              <?php if ($currentUser['role'] === 'admin'): ?><th class="cell-right">Aksi</th><?php endif; ?>
             </tr>
           </thead>
           <tbody>
             <?php if (!$reports): ?>
               <tr>
-                <td colspan="7" class="cell-empty">
-                  Belum ada laporan tersimpan. Mulai inspeksi dari halaman <a href="index.php?page=denah" class="link-accent">Denah Area MBG</a>.
+                <td colspan="<?= $currentUser['role'] === 'admin' ? 9 : 7 ?>" class="cell-empty">
+                  <?= $currentUser['role'] === 'admin' ? 'Belum ada laporan user tersimpan.' : 'Kamu belum membuat laporan. Mulai inspeksi dari halaman' ?>
+                  <?php if ($currentUser['role'] !== 'admin'): ?><a href="index.php?page=denah" class="link-accent">Denah Area MBG</a>.<?php endif; ?>
                 </td>
               </tr>
             <?php else: ?>
               <?php foreach ($reports as $report): ?>
                 <?php $meta = statusMeta((string) $report['status_akhir']); ?>
-                <tr>
+                <?php $workflowMeta = reportWorkflowStatusMeta((string) ($report['status'] ?? 'Pending')); ?>
+                <tr
+                  data-report-row
+                  data-report-id="<?= (int) $report['id'] ?>"
+                  data-report-status="<?= htmlspecialchars($workflowMeta['value'], ENT_QUOTES, 'UTF-8') ?>"
+                >
                   <td>
                     <div class="cell-strong"><?= htmlspecialchars((string) $report['room_name'], ENT_QUOTES, 'UTF-8') ?></div>
                     <div style="margin-top: 5px;">
@@ -154,6 +226,9 @@ require __DIR__ . '/includes/header.php';
                       </span>
                     </div>
                   </td>
+                  <?php if ($currentUser['role'] === 'admin'): ?>
+                    <td class="cell-strong"><?= htmlspecialchars((string) $report['user_name'], ENT_QUOTES, 'UTF-8') ?></td>
+                  <?php endif; ?>
                   <td class="cell-wrap-sm">
                     <div class="cell-strong"><?= htmlspecialchars((string) $report['problem'], ENT_QUOTES, 'UTF-8') ?></div>
                     <?php if (!empty($report['notes'])): ?>
@@ -172,18 +247,27 @@ require __DIR__ . '/includes/header.php';
                   <td class="cell-nowrap cell-muted">
                     <?= htmlspecialchars((string) $report['report_date'], ENT_QUOTES, 'UTF-8') ?>
                   </td>
-                  <td class="cell-nowrap cell-right">
-                    <form
-                      method="post"
-                      action="includes/delete_report.php"
-                      style="display:inline;"
-                      onsubmit="return confirm('Hapus laporan #<?= (int) $report['id'] ?> (<?= htmlspecialchars((string) $report['room_name'], ENT_QUOTES, 'UTF-8') ?>) secara permanen?');"
-                    >
-                      <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>">
-                      <input type="hidden" name="report_id" value="<?= (int) $report['id'] ?>">
-                      <button type="submit" class="btn-danger-outline">Hapus</button>
-                    </form>
+                  <td class="cell-nowrap">
+                    <span class="report-workflow-badge <?= $workflowMeta['class'] ?>"><?= $workflowMeta['label'] ?></span>
                   </td>
+                  <?php if ($currentUser['role'] === 'admin'): ?><td class="cell-nowrap cell-right">
+                    <div class="report-workflow-actions">
+                      <button
+                        type="button"
+                        class="report-status-action report-status-start"
+                        data-report-id="<?= (int) $report['id'] ?>"
+                        data-next-status="In Progress"
+                        <?= in_array($workflowMeta['value'], ['In Progress', 'Resolved'], true) ? 'disabled' : '' ?>
+                      >Sedang Dikerjakan</button>
+                      <button
+                        type="button"
+                        class="report-status-action report-status-resolve"
+                        data-report-id="<?= (int) $report['id'] ?>"
+                        data-next-status="Resolved"
+                        <?= $workflowMeta['value'] === 'Resolved' ? 'disabled' : '' ?>
+                      >Tandai Selesai</button>
+                    </div>
+                  </td><?php endif; ?>
                 </tr>
               <?php endforeach; ?>
             <?php endif; ?>
@@ -324,5 +408,6 @@ require __DIR__ . '/includes/header.php';
     </script>
   <?php endif; ?>
   <script src="assets/app.js" defer></script>
+  <script src="assets/report-status.js" defer></script>
 </body>
 </html>
